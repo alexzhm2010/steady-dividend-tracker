@@ -71,6 +71,7 @@ body {
 #gate-btn:hover { background: #3279dd; }
 #gate-btn[disabled] { opacity: .6; cursor: default; }
 .gate-msg { min-height: 17px; margin-top: 9px; font-size: 11.5px; color: #ff8b7e; }
+.gate-built { margin-top: 4px; font-size: 11px; color: #7e8794; letter-spacing: .2px; }
 .gate-remember {
   display: inline-flex; align-items: center; gap: 6px; margin-top: 4px;
   font-size: 11.5px; color: #93a3b8; cursor: pointer;
