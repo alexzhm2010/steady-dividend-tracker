@@ -84,6 +84,12 @@
     return null;
   }
 
+  // 展示名 -> 实际指数名（全收益口径），回测曲线按后者存
+  function idxFull(name) {
+    var ix = idxOf(name);
+    return (ix && ix.full) || name;
+  }
+
   function idxColor(name) {
     if (IDX_COLORS[name]) return IDX_COLORS[name];
     var i = selIdx().indexOf(name);
@@ -95,7 +101,8 @@
     var cur = $("idx-cur"), pop = $("idx-pop");
     if (cur) cur.textContent = sel.length === 1 ? sel[0] : sel.length + " 个指数";
     if (!pop) return;
-    pop.innerHTML = allIdx().map(function (n) {
+    pop.innerHTML = '<div class="idx-pop-hd">全收益指数 · 含分红再投</div>' +
+      allIdx().map(function (n) {
       return '<label class="idx-opt"><input type="checkbox" value="' + esc(n) + '"' +
         (sel.indexOf(n) >= 0 ? " checked" : "") + ">" +
         '<i style="background:' + idxColor(n) + '"></i>' + esc(n) + "</label>";
@@ -333,10 +340,12 @@
       var ix = idxOf(n) || {};
       return [n, ix.month_ret, norm(ix.month_ret) + " ｜ " + norm(ix.month_excess)];
     });
+    var base = idxOf(sel[0]) || {};
+    var baseEx = base.excess == null ? a.excess : base.excess;
     var box = [
       ["总资产", money(a.total_asset), kpiLines([["市值 " + money(a.market_value) + " · 现金 " + money(a.cash), null, ""]]), "flat"],
       ["累计收益", norm(a.total_return), kpiLines(totalRows), tone(a.total_return)],
-      ["累计超额", norm(a.excess), kpiLines(exRows), tone(a.excess)],
+      ["累计超额", norm(baseEx), kpiLines([["基准 " + sel[0] + "（全收益）", null, ""]].concat(exRows)), tone(baseEx)],
       ["本月", norm(a.month_return), kpiLines(monRows), tone(a.month_return)],
       ["最大回撤", dd(a.max_drawdown), kpiLines([["已运行 " + (a.days || 0) + " 个交易日", null, ""]]), "flat"],
       ["累计分红", money(a.div_total), kpiLines([[((a.div_count || 0) + " 笔（已扣税）"), null, ""]]), a.div_total > 0 ? "up" : "dim"],
@@ -345,7 +354,8 @@
       return '<div class="kpi"><div class="kpi-l">' + x[0] + '</div>' +
         '<div class="kpi-v num ' + x[3] + '">' + x[1] + "</div>" + x[2] + "</div>";
     }).join("") +
-      '<div class="kpi-note">对比指数：' + esc(sel.join("、")) + "（页眉可多选）</div>";
+      '<div class="kpi-note">对比指数：' + esc(sel.join("、")) +
+      "（全收益口径，含分红再投；页眉可多选）</div>";
   }
 
   function renderCurve() {
@@ -926,7 +936,7 @@
     var eMap = {};
     em.forEach(function (x) { eMap[x.ym] = x.ret; });
     return selIdx().map(function (n) {
-      var arr = inds[n];
+      var arr = inds[idxFull(n)];
       if (!arr || !arr.length) return null;
       var cumI = span(arr);
       if (cumI == null) return null;
@@ -1002,10 +1012,11 @@
       }];
       var inds = c.inds || {};
       selIdx().forEach(function (n) {
-        if (!inds[n]) return;
+        var arr = inds[idxFull(n)];
+        if (!arr) return;
         series.push({
           name: n, type: "line", showSymbol: false, smooth: true,
-          data: inds[n].map(function (v) { return nz(v) ? null : +(v - 100).toFixed(2); }),
+          data: arr.map(function (v) { return nz(v) ? null : +(v - 100).toFixed(2); }),
           lineStyle: { width: 1.2, color: idxColor(n) },
         });
       });
