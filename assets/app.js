@@ -1,27 +1,27 @@
-/* 稳态红利 · 公网只读看板 v2
- * 数据：data/snapshot.enc.json（账户/持仓/月度/推荐/走势/回测）
- *       data/market.enc.json（全市场行情，按需加载）
- * 两者均为 AES-256-GCM 密文，口令只留在浏览器内存/sessionStorage。
+/* 稳态红利 · 公网只读看板 v3
+ * 数据：data/snapshot.enc.json（账户/持仓/月度/推荐/走势/回测/多指数对比）
+ * 为 AES-256-GCM 密文，口令只留在浏览器内存/sessionStorage。
  */
 (function () {
   "use strict";
 
   var CORE_URL = "./data/snapshot.enc.json";
-  var MKT_URL = "./data/market.enc.json";
-  var CHT_URL = "./data/charts.enc.json";
   var SESSION_KEY = "ashare.public.pwd.v1";
+  var IDXS_KEY = "ashare.public.idx.v1";
 
-  var PAYLOAD = null, DATA = null, PWD = "", MKT = null;
-  var MKT_LOADING = false, MKT_FAILED = false;
-  var CHT = null, CHT_LOADING = false;
+  var PAYLOAD = null, DATA = null, PWD = "";
   var VIEW = "overview", YEAR = "全部", SIGDATE = "", SIGKEY = "", TRF = "all";
-  var MK_LIMIT = 80, MK_Q = "", MK_SORT = "mcap";
+  var IDXS = null;
   var CHARTS = {}, RENDERED = {};
 
   var NAV = [
     ["overview", "总览"], ["positions", "持仓"], ["signals", "选股"],
-    ["market", "行情"], ["monthly", "月度"], ["trades", "成交"], ["backtest", "回测"],
+    ["monthly", "月度"], ["trades", "成交"], ["backtest", "回测"],
   ];
+
+  // 指数固定配色（新增指数自动取备用色）
+  var IDX_COLORS = { "中证500": "#8b93a1", "沪深300": "#3f7fd0", "中证红利": "#c08a2e", "上证红利": "#7a5cc0" };
+  var IDX_PALETTE = ["#8b93a1", "#3f7fd0", "#c08a2e", "#7a5cc0", "#12a05c", "#b0486c"];
 
   /* ---------------- 通用 ---------------- */
   var $ = function (id) { return document.getElementById(id); };
@@ -56,6 +56,71 @@
     var n = Math.floor(full);
     return "★".repeat(n) + (full - n >= 0.5 ? "☆" : "") + " " + full.toFixed(1);
   };
+
+  /* ---------------- 对比指数（页眉多选） ---------------- */
+  function allIdx() {
+    return ((DATA && DATA.indices) || []).map(function (x) { return x.name; });
+  }
+
+  function selIdx() {
+    var all = allIdx();
+    if (!all.length) return [];
+    if (!IDXS) {
+      try { IDXS = JSON.parse(localStorage.getItem(IDXS_KEY) || "null"); } catch (_) { IDXS = null; }
+    }
+    if (!IDXS || !IDXS.length) IDXS = [all[0]];
+    IDXS = IDXS.filter(function (n) { return all.indexOf(n) >= 0; });
+    if (!IDXS.length) IDXS = [all[0]];
+    return IDXS;
+  }
+
+  function saveIdx() {
+    try { localStorage.setItem(IDXS_KEY, JSON.stringify(selIdx())); } catch (_) {}
+  }
+
+  function idxOf(name) {
+    var a = (DATA && DATA.indices) || [];
+    for (var i = 0; i < a.length; i++) if (a[i].name === name) return a[i];
+    return null;
+  }
+
+  function idxColor(name) {
+    if (IDX_COLORS[name]) return IDX_COLORS[name];
+    var i = selIdx().indexOf(name);
+    return IDX_PALETTE[(i < 0 ? 0 : i) % IDX_PALETTE.length];
+  }
+
+  function renderIdxPick() {
+    var sel = selIdx();
+    var cur = $("idx-cur"), pop = $("idx-pop");
+    if (cur) cur.textContent = sel.length === 1 ? sel[0] : sel.length + " 个指数";
+    if (!pop) return;
+    pop.innerHTML = allIdx().map(function (n) {
+      return '<label class="idx-opt"><input type="checkbox" value="' + esc(n) + '"' +
+        (sel.indexOf(n) >= 0 ? " checked" : "") + ">" +
+        '<i style="background:' + idxColor(n) + '"></i>' + esc(n) + "</label>";
+    }).join("");
+    Array.prototype.forEach.call(pop.querySelectorAll("input"), function (cb) {
+      cb.addEventListener("change", function () {
+        var name = cb.value;
+        var cur2 = selIdx().slice();
+        if (cb.checked) { if (cur2.indexOf(name) < 0) cur2.push(name); }
+        else {
+          cur2 = cur2.filter(function (x) { return x !== name; });
+          if (!cur2.length) { cb.checked = true; return; }   // 至少保留一个
+        }
+        // 按页面固定顺序排列，避免勾选顺序影响图例
+        var order = allIdx();
+        cur2.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
+        IDXS = cur2; saveIdx(); renderIdxPick(); rerenderAll();
+      });
+    });
+  }
+
+  function rerenderAll() {
+    RENDERED = {};
+    renderView(VIEW);
+  }
 
   /* ---------------- 解密 ---------------- */
   function b64(s) {
@@ -165,8 +230,8 @@
 
   $("lock").addEventListener("click", function () {
     try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
-    DATA = null; MKT = null; CHT = null; PWD = "";
-    MKT_FAILED = false; CHARTS = {}; RENDERED = {};
+    DATA = null; PWD = ""; IDXS = null;
+    CHARTS = {}; RENDERED = {};
     showGate("已锁定，请重新输入口令");
   });
 
@@ -177,6 +242,17 @@
     $("brand-title").textContent = (m.strategy || "稳态红利") + " · 实盘跟踪";
     $("top-meta").innerHTML =
       esc(m.latest_date || "") + "<br>更新 " + esc(m.generated_at || "") + " · " + esc(m.version || "");
+    renderIdxPick();
+    $("idx-btn").addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      $("idx-pop").hidden = !$("idx-pop").hidden;
+    });
+    document.addEventListener("click", function (ev) {
+      var pop = $("idx-pop");
+      if (!pop || pop.hidden) return;
+      if (pop.contains(ev.target) || ev.target === $("idx-btn")) return;
+      pop.hidden = true;
+    });
     renderNav();
     switchView("overview");
   }
@@ -225,7 +301,6 @@
     if (k === "overview") { renderKpis(); renderCurve(); renderCompare(); renderOverviewRec(); renderOverviewTrades(); }
     else if (k === "positions") { renderPositions(); }
     else if (k === "signals") { renderSignals(); }
-    else if (k === "market") { ensureMarket(); }
     else if (k === "monthly") { renderYearTabs(); renderMonthly(); renderMonthReport(""); }
     else if (k === "trades") { renderTradeTabs(); renderTrades(); renderDividends(); }
     else if (k === "backtest") { renderBacktest(); }
@@ -233,29 +308,63 @@
   }
 
   /* ---------------- 总览 ---------------- */
+  function kpiLines(rows) {
+    if (!rows || !rows.length) return "";
+    return '<div class="kpi-s wrap">' + rows.map(function (r) {
+      return '<div class="kpi-line"><span>' + esc(r[0]) + '</span><b class="num ' +
+        tone(r[1]) + '">' + (r[2] == null ? norm(r[1]) : r[2]) + "</b></div>";
+    }).join("") + "</div>";
+  }
+
   function renderKpis() {
     var a = DATA.account || {};
-    var m = DATA.meta || {};
+    var sel = selIdx();
+    var bmName = (DATA.meta || {}).benchmark || "基准";
+    var totalRows = sel.map(function (n) {
+      var ix = idxOf(n) || {};
+      return ["同期 " + n, ix.total_ret];
+    });
+    var exRows = sel.map(function (n) {
+      var ix = idxOf(n) || {};
+      return ["vs " + n, ix.excess];
+    });
+    var monRows = sel.map(function (n) {
+      var ix = idxOf(n) || {};
+      return [n, ix.month_ret, norm(ix.month_ret) + " ｜ " + norm(ix.month_excess)];
+    });
     var box = [
-      ["总资产", money(a.total_asset), "市值 " + money(a.market_value) + " · 现金 " + money(a.cash), "flat"],
-      ["累计收益", norm(a.total_return), "同期 " + (m.benchmark || "基准") + " " + norm(a.bench_return), tone(a.total_return)],
-      ["累计超额", norm(a.excess), "跑赢基准", tone(a.excess)],
-      ["本月", norm(a.month_return), "基准 " + norm(a.month_bench_return) + " · 超额 " + norm(a.month_excess), tone(a.month_return)],
-      ["最大回撤", dd(a.max_drawdown), "已运行 " + (a.days || 0) + " 个交易日", "flat"],
-      ["累计分红", money(a.div_total), (a.div_count || 0) + " 笔（已扣税）", a.div_total > 0 ? "up" : "dim"],
+      ["总资产", money(a.total_asset), kpiLines([["市值 " + money(a.market_value) + " · 现金 " + money(a.cash), null, ""]]), "flat"],
+      ["累计收益", norm(a.total_return), kpiLines(totalRows), tone(a.total_return)],
+      ["累计超额", norm(a.excess), kpiLines(exRows), tone(a.excess)],
+      ["本月", norm(a.month_return), kpiLines(monRows), tone(a.month_return)],
+      ["最大回撤", dd(a.max_drawdown), kpiLines([["已运行 " + (a.days || 0) + " 个交易日", null, ""]]), "flat"],
+      ["累计分红", money(a.div_total), kpiLines([[((a.div_count || 0) + " 笔（已扣税）"), null, ""]]), a.div_total > 0 ? "up" : "dim"],
     ];
     $("kpis").innerHTML = box.map(function (x) {
       return '<div class="kpi"><div class="kpi-l">' + x[0] + '</div>' +
-        '<div class="kpi-v num ' + x[3] + '">' + x[1] + '</div>' +
-        '<div class="kpi-s num">' + x[2] + "</div></div>";
-    }).join("");
+        '<div class="kpi-v num ' + x[3] + '">' + x[1] + "</div>" + x[2] + "</div>";
+    }).join("") +
+      '<div class="kpi-note">对比指数：' + esc(sel.join("、")) + "（页眉可多选）</div>";
   }
 
   function renderCurve() {
     var c = DATA.curve || {};
     if (!c.dates || !c.dates.length) return;
     var eq = c.equity.map(function (v) { return nz(v) ? null : +(v - 100).toFixed(2); });
-    var bm = (c.bench || []).map(function (v) { return nz(v) ? null : +(v - 100).toFixed(2); });
+    var series = [{
+      name: "策略", type: "line", data: eq, showSymbol: false, smooth: true,
+      lineStyle: { width: 1.8, color: "#e5352b" },
+      areaStyle: { color: "rgba(229,53,43,.06)" },
+    }];
+    selIdx().forEach(function (n) {
+      var ix = idxOf(n);
+      if (!ix || !ix.curve) return;
+      series.push({
+        name: n, type: "line", showSymbol: false, smooth: true,
+        data: ix.curve.map(function (v) { return nz(v) ? null : +(v - 100).toFixed(2); }),
+        lineStyle: { width: 1.3, color: idxColor(n) },
+      });
+    });
     var chart = chartOf("curve");
     if (!chart) return;
     chart.setOption({
@@ -277,36 +386,37 @@
         axisLabel: { fontSize: 10, color: "#9aa0a6", formatter: "{value}%" },
         splitLine: { lineStyle: { color: "#f0f1f3" } },
       },
-      series: [
-        {
-          name: "策略", type: "line", data: eq, showSymbol: false, smooth: true,
-          lineStyle: { width: 1.8, color: "#e5352b" },
-          areaStyle: { color: "rgba(229,53,43,.06)" },
-        },
-        {
-          name: "中证500", type: "line", data: bm, showSymbol: false, smooth: true,
-          lineStyle: { width: 1.4, color: "#8b93a1" },
-        },
-      ],
+      series: series,
     }, true);
   }
 
-  function barRow(label, v, mx, cls) {
+  function barRow(label, v, mx, cls, color) {
     var w = mx > 0 && !nz(v) ? Math.min(100, Math.abs(v) / mx * 100) : 0;
-    return '<div class="cmp-row"><span class="cmp-l">' + label + "</span>" +
-      '<span class="cmp-bar"><i class="' + cls + '" style="width:' + w.toFixed(1) + '%"></i></span>' +
+    var st = "width:" + w.toFixed(1) + "%" + (color ? ";background:" + color : "");
+    return '<div class="cmp-row"><span class="cmp-l">' + esc(label) + "</span>" +
+      '<span class="cmp-bar"><i class="' + cls + '" style="' + st + '"></i></span>' +
       '<span class="cmp-v num ' + cls + '">' + norm(v) + "</span></div>";
   }
 
   function renderCompare() {
     var a = DATA.account || {};
-    var mx = Math.max(Math.abs(a.month_return || 0), Math.abs(a.month_bench_return || 0), 0.001);
+    var sel = selIdx();
+    var mx = Math.abs(a.month_return || 0);
+    sel.forEach(function (n) {
+      var ix = idxOf(n) || {};
+      mx = Math.max(mx, Math.abs(ix.month_ret || 0), Math.abs(ix.month_excess || 0));
+    });
+    mx = Math.max(mx, 0.001);
+    var out = [barRow("策略", a.month_return, mx, "up")];
+    sel.forEach(function (n) {
+      out.push(barRow(n, (idxOf(n) || {}).month_ret, mx, "bm", idxColor(n)));
+    });
+    out.push('<div class="cmp-sep"></div>');
+    sel.forEach(function (n) {
+      out.push(barRow("超额·" + n.replace("中证", "").replace("上证", ""), (idxOf(n) || {}).month_excess, mx, "gold"));
+    });
     $("cmp-note").textContent = "同上月末 → " + (DATA.meta.latest_date || "");
-    $("cmp").innerHTML =
-      barRow("策略", a.month_return, mx, "up") +
-      barRow("中证500", a.month_bench_return, mx, "bm") +
-      '<div class="cmp-sep"></div>' +
-      barRow("月度超额", a.month_excess, mx, "gold");
+    $("cmp").innerHTML = out.join("");
   }
 
   function renderOverviewRec() {
@@ -316,20 +426,22 @@
       $("ov-rec").innerHTML = '<div class="empty">暂无推荐</div>';
       return;
     }
-    $("ov-rec-note").textContent = "信号日 " + (rec.date || "");
-    var out = [];
-    items.forEach(function (it) {
-      out.push('<div class="rec-grp"><div class="rec-grp-h">' + esc(it.name) +
-        '<span class="dim">' + (it.stocks || []).length + " 只</span></div>");
-      out.push('<div class="rec-list">');
-      (it.stocks || []).forEach(function (s) {
-        out.push('<button class="rec-item" data-code="' + esc(s.code) + '" data-name="' + esc(s.name) + '">' +
-          '<span class="rec-nm">' + esc(s.name) + '</span>' +
-          '<span class="rec-cd num">' + esc(s.code) + '</span>' +
-          '<span class="rec-st num">' + stars(s.rating) + "</span></button>");
-      });
-      out.push("</div></div>");
+    // 总览只展示主策略（settings 里排第一的那只）；其余策略在「选股」页切换查看
+    var main = (DATA.meta || {}).strategy;
+    var pick = items[0];
+    items.forEach(function (it) { if (it.name === main) pick = it; });
+    $("ov-rec-note").textContent = "信号日 " + (rec.date || "") + " · " + pick.name +
+      (items.length > 1 ? "（共 " + items.length + " 个策略，其余见「选股」页）" : "");
+    var out = ['<div class="rec-grp"><div class="rec-grp-h">' + esc(pick.name) +
+      '<span class="dim">' + (pick.stocks || []).length + " 只</span></div>"];
+    out.push('<div class="rec-list">');
+    (pick.stocks || []).forEach(function (s) {
+      out.push('<button class="rec-item" data-code="' + esc(s.code) + '" data-name="' + esc(s.name) + '">' +
+        '<span class="rec-nm">' + esc(s.name) + '</span>' +
+        '<span class="rec-cd num">' + esc(s.code) + '</span>' +
+        '<span class="rec-st num">' + stars(s.rating) + "</span></button>");
     });
+    out.push("</div></div>");
     $("ov-rec").innerHTML = out.join("");
     bindStockButtons($("ov-rec"));
   }
@@ -493,104 +605,6 @@
     });
   }
 
-  /* ---------------- 行情 ---------------- */
-  async function loadMarket() {
-    if (MKT) return MKT;
-    if (MKT_LOADING) return null;
-    if (MKT_FAILED) return null;
-    MKT_LOADING = true;
-    try {
-      MKT = await decrypt(PWD, await fetchEnc(MKT_URL));
-    } catch (e) {
-      MKT_FAILED = true;
-      MKT = null;
-    } finally {
-      MKT_LOADING = false;
-    }
-    return MKT;
-  }
-
-  async function ensureMarket() {
-    if (!MKT) {
-      $("mk-note").textContent = "加载中…";
-      await loadMarket();
-    }
-    if (!MKT) {
-      $("mk-note").textContent = "行情数据加载失败";
-      return;
-    }
-    renderMarket();
-  }
-
-  function mkIndex() {
-    if (!MKT || MKT._idx) return MKT && MKT._idx;
-    var idx = {};
-    MKT.rows.forEach(function (r) { idx[r[0]] = r; });
-    MKT._idx = idx;
-    return idx;
-  }
-
-  function marketRows() {
-    if (!MKT) return [];
-    var rows = MKT.rows.slice();
-    var q = MK_Q.trim().toLowerCase();
-    if (q) {
-      rows = rows.filter(function (r) {
-        return String(r[0]).indexOf(q) >= 0 || String(r[1]).toLowerCase().indexOf(q) >= 0;
-      });
-    }
-    var s = MK_SORT;
-    var key = { mcap: [8, -1], pctd: [3, -1], pctu: [3, 1], dy: [6, -1], pe: [4, 1], pb: [5, 1], roe: [7, -1] }[s];
-    rows.sort(function (a, b) {
-      var va = a[key[0]], vb = b[key[0]];
-      if (va == null) return 1;
-      if (vb == null) return -1;
-      return (va - vb) * key[1];
-    });
-    return rows;
-  }
-
-  function renderMarket() {
-    if (!MKT) return;
-    $("mk-note").textContent = MKT.date + " · " + MKT.rows.length + " 只（不含 ST/退市）";
-    var rows = marketRows();
-    var shown = rows.slice(0, MK_LIMIT);
-    var pos = {};
-    (DATA.positions || []).forEach(function (p) { pos[p.code] = true; });
-    var h = "<thead><tr><th class='l'>名称</th><th>代码</th><th>最新价</th><th>涨跌幅</th>" +
-      "<th>PE</th><th>PB</th><th>股息率</th><th>ROE</th><th>市值(亿)</th></tr></thead><tbody>";
-    if (!shown.length) {
-      h += "<tr><td class='empty' colspan='9'>没有匹配的股票</td></tr>";
-    }
-    shown.forEach(function (r) {
-      var cls = tone(r[3]);
-      h += "<tr data-code='" + esc(r[0]) + "' data-name='" + esc(r[1]) + "'>" +
-        "<td class='l'>" + esc(r[1]) + (pos[r[0]] ? ' <span class="pill blue">持仓</span>' : "") + "</td>" +
-        "<td class='num'>" + esc(r[0]) + "</td>" +
-        "<td class='num'>" + plain(r[2]) + "</td>" +
-        "<td class='num " + cls + "'>" + norm(r[3]) + "</td>" +
-        "<td class='num'>" + plain(r[4]) + "</td>" +
-        "<td class='num'>" + plain(r[5]) + "</td>" +
-        "<td class='num'>" + pctn(r[6]) + "</td>" +
-        "<td class='num'>" + pctn(r[7]) + "</td>" +
-        "<td class='num'>" + money(r[8]) + "</td></tr>";
-    });
-    $("mktable").innerHTML = h + "</tbody>";
-    $("mk-more").hidden = rows.length <= MK_LIMIT;
-    $("mk-more").textContent = "加载更多（" + rows.length + " 只中已显示 " + shown.length + "）";
-    bindStockButtons($("mktable"), "tr");
-  }
-
-  $("mk-q").addEventListener("input", function (ev) {
-    MK_Q = ev.target.value; MK_LIMIT = 80; renderMarket();
-  });
-  $("mk-sort").addEventListener("change", function (ev) {
-    MK_SORT = ev.target.value; MK_LIMIT = 80; renderMarket();
-  });
-  $("mk-more").addEventListener("click", function () {
-    MK_LIMIT += 120; renderMarket();
-  });
-
   /* ---------------- 月度 ---------------- */
   function yearsOf() {
     var ys = [];
@@ -621,10 +635,40 @@
     return ms;
   }
 
+  function idxMonth(name, ym) {
+    var ix = idxOf(name);
+    var ms = ix && ix.months;
+    return (ms && ms[ym]) || null;
+  }
+
   function renderMonthly() {
     var ms = monthsOf();
+    var sel = selIdx();
+    var labels = ms.map(function (m) { return m.month.slice(2); });
+
+    // 图1：策略月收益（柱）+ 各指数月收益（折线）——同类型指标一律用同一种图形
     var chart = chartOf("mchart");
     if (chart) {
+      var series = [{
+        name: "策略", type: "bar", barMaxWidth: 22,
+        data: ms.map(function (m) {
+          return { value: +(m.ret * 100).toFixed(2), itemStyle: { color: m.ret >= 0 ? "#e5352b" : "#12a05c" } };
+        }),
+        label: {
+          show: ms.length <= 14, position: "top", fontSize: 9, color: "#5f666e",
+          formatter: function (p) { return p.value.toFixed(1); },
+        },
+      }];
+      sel.forEach(function (n) {
+        series.push({
+          name: n, type: "line", showSymbol: false, smooth: true,
+          data: ms.map(function (m) {
+            var v = idxMonth(n, m.month);
+            return v && !nz(v.ret) ? +(v.ret * 100).toFixed(2) : null;
+          }),
+          lineStyle: { width: 1.3, color: idxColor(n) },
+        });
+      });
       chart.setOption({
         animationDuration: 360,
         grid: { left: 8, right: 12, top: 26, bottom: 6, containLabel: true },
@@ -634,7 +678,7 @@
         },
         legend: { top: 0, right: 0, itemWidth: 12, itemHeight: 8, textStyle: { fontSize: 11 } },
         xAxis: {
-          type: "category", data: ms.map(function (m) { return m.month.slice(2); }),
+          type: "category", data: labels,
           axisLine: { lineStyle: { color: "#e6e8eb" } },
           axisLabel: { fontSize: 10, color: "#9aa0a6" }, axisTick: { show: false },
         },
@@ -643,43 +687,64 @@
           axisLabel: { fontSize: 10, color: "#9aa0a6", formatter: "{value}%" },
           splitLine: { lineStyle: { color: "#f0f1f3" } },
         },
-        series: [
-          {
-            name: "策略", type: "bar", barMaxWidth: 22,
-            data: ms.map(function (m) {
-              return { value: m.ret * 100, itemStyle: { color: m.ret >= 0 ? "#e5352b" : "#12a05c" } };
-            }),
-            label: {
-              show: ms.length <= 14, position: "top", fontSize: 9, color: "#5f666e",
-              formatter: function (p) { return p.value.toFixed(1); },
-            },
-          },
-          {
-            name: "中证500", type: "line", showSymbol: false, smooth: true,
-            data: ms.map(function (m) { return nz(m.bench_ret) ? null : m.bench_ret * 100; }),
-            lineStyle: { width: 1.4, color: "#8b93a1" },
-          },
-          {
-            name: "超额", type: "line", showSymbol: false, smooth: true,
-            data: ms.map(function (m) { return nz(m.excess) ? null : m.excess * 100; }),
-            lineStyle: { width: 1.4, color: "#c08a2e", type: "dashed" },
-          },
-        ],
+        series: series,
       }, true);
     }
 
-    var h = "<thead><tr><th>月份</th><th class='l'>执行</th><th>本月收益</th><th>中证500</th>" +
-      "<th>本月超额</th><th>月内回撤</th><th>调仓日</th><th>成交</th><th>分红</th>" +
-      "<th>期末净值</th><th>累计</th></tr></thead><tbody>";
-    if (!ms.length) h += "<tr><td colspan='11' class='empty'>暂无数据</td></tr>";
+    // 图2：各指数月度超额（全部折线虚线，图形一致便于横向比较）
+    var exc = chartOf("mexc");
+    if (exc) {
+      exc.setOption({
+        animationDuration: 360,
+        grid: { left: 8, right: 12, top: 26, bottom: 6, containLabel: true },
+        tooltip: {
+          trigger: "axis", confine: true,
+          valueFormatter: function (v) { return v == null ? "—" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%"; },
+        },
+        legend: { top: 0, right: 0, itemWidth: 12, itemHeight: 8, textStyle: { fontSize: 11 } },
+        xAxis: {
+          type: "category", data: labels,
+          axisLine: { lineStyle: { color: "#e6e8eb" } },
+          axisLabel: { fontSize: 10, color: "#9aa0a6" }, axisTick: { show: false },
+        },
+        yAxis: {
+          type: "value",
+          axisLabel: { fontSize: 10, color: "#9aa0a6", formatter: "{value}%" },
+          splitLine: { lineStyle: { color: "#f0f1f3" } },
+        },
+        series: sel.map(function (n) {
+          return {
+            name: n, type: "line", showSymbol: false, smooth: true,
+            data: ms.map(function (m) {
+              var v = idxMonth(n, m.month);
+              return v && !nz(v.excess) ? +(v.excess * 100).toFixed(2) : null;
+            }),
+            lineStyle: { width: 1.3, color: idxColor(n), type: "dashed" },
+          };
+        }),
+      }, true);
+    }
+
+    var cols = 3 + sel.length * 2 + 6;
+    var h = "<thead><tr><th>月份</th><th class='l'>执行</th><th>本月收益</th>";
+    sel.forEach(function (n) { h += "<th>" + esc(n) + "</th>"; });
+    sel.forEach(function (n) { h += "<th>超额·" + esc(n) + "</th>"; });
+    h += "<th>月内回撤</th><th>调仓日</th><th>成交</th><th>分红</th><th>期末净值</th><th>累计</th></tr></thead><tbody>";
+    if (!ms.length) h += "<tr><td colspan='" + cols + "' class='empty'>暂无数据</td></tr>";
     ms.slice().reverse().forEach(function (m) {
       h += "<tr data-m='" + m.month + "'>" +
         "<td class='num'>" + m.label + "</td>" +
         "<td class='l'>" + esc(m.action || "") + "</td>" +
-        "<td class='num " + tone(m.ret) + "'>" + norm(m.ret) + "</td>" +
-        "<td class='num'>" + norm(m.bench_ret) + "</td>" +
-        "<td class='num " + tone(m.excess) + "'>" + norm(m.excess) + "</td>" +
-        "<td class='num'>" + dd(m.mdd) + "</td>" +
+        "<td class='num " + tone(m.ret) + "'>" + norm(m.ret) + "</td>";
+      sel.forEach(function (n) {
+        var v = idxMonth(n, m.month);
+        h += "<td class='num'>" + norm(v && v.ret) + "</td>";
+      });
+      sel.forEach(function (n) {
+        var v = idxMonth(n, m.month);
+        h += "<td class='num " + tone(v && v.excess) + "'>" + norm(v && v.excess) + "</td>";
+      });
+      h += "<td class='num'>" + dd(m.mdd) + "</td>" +
         "<td class='num'>" + esc((m.rebalance_dates || []).join(" ")) + "</td>" +
         "<td class='num'>" + (m.trade_count || 0) + "</td>" +
         "<td class='num'>" + (m.div_amount ? money(m.div_amount) : "—") + "</td>" +
@@ -711,17 +776,22 @@
 
     var out = ['<div class="rep-metrics">'];
     var cells = [
-      ["期初净值", money(m.start_equity)],
-      ["期末净值", money(m.end_equity)],
-      ["本月收益", norm(m.ret)],
-      ["中证500", norm(m.bench_ret)],
-      ["本月超额", norm(m.excess)],
-      ["月内回撤", dd(m.mdd)],
+      ["期初净值", money(m.start_equity), "flat"],
+      ["期末净值", money(m.end_equity), "flat"],
+      ["本月收益", norm(m.ret), tone(m.ret)],
     ];
-    cells.forEach(function (c, i) {
-      var cls = i === 2 ? tone(m.ret) : i === 4 ? tone(m.excess) : "flat";
-      out.push('<div class="kpi"><div class="kpi-l">' + c[0] + '</div><div class="kpi-v num ' +
-        cls + '">' + c[1] + "</div></div>");
+    selIdx().forEach(function (n) {
+      var v = idxMonth(n, m.month);
+      cells.push([n, norm(v && v.ret), "flat"]);
+    });
+    selIdx().forEach(function (n) {
+      var v = idxMonth(n, m.month);
+      cells.push(["超额·" + n, norm(v && v.excess), tone(v && v.excess)]);
+    });
+    cells.push(["月内回撤", dd(m.mdd), "flat"]);
+    cells.forEach(function (c) {
+      out.push('<div class="kpi"><div class="kpi-l">' + esc(c[0]) + '</div><div class="kpi-v num ' +
+        c[2] + '">' + c[1] + "</div></div>");
     });
     out.push("</div>");
 
@@ -812,27 +882,138 @@
   }
 
   /* ---------------- 回测 ---------------- */
+  function monthRets(dates, vals) {
+    var out = [], prevLast = null, cur = null;
+    for (var i = 0; i < dates.length; i++) {
+      var v = vals[i];
+      if (nz(v)) continue;
+      var ym = String(dates[i]).slice(0, 7);
+      if (!cur || cur.ym !== ym) {
+        if (cur) {
+          cur.ret = cur.last / (prevLast == null ? cur.first : prevLast) - 1;
+          out.push(cur);
+          prevLast = cur.last;
+        }
+        cur = { ym: ym, first: v, last: v, ret: null };
+      } else {
+        cur.last = v;
+      }
+    }
+    if (cur) {
+      cur.ret = cur.last / (prevLast == null ? cur.first : prevLast) - 1;
+      out.push(cur);
+    }
+    return out;
+  }
+
+  function span(vals) {
+    var a = null, b = null;
+    for (var i = 0; i < vals.length; i++) { if (!nz(vals[i])) { a = vals[i]; break; } }
+    for (var j = vals.length - 1; j >= 0; j--) { if (!nz(vals[j])) { b = vals[j]; break; } }
+    return a && b ? b / a - 1 : null;
+  }
+
+  function btIdxRows() {
+    var bt = DATA.backtest || {}, c = bt.curve || {};
+    var dates = c.dates || [], eq = c.equity || [], inds = c.inds || {};
+    if (!dates.length || !eq.length) return [];
+    var d0 = new Date(dates[0]).getTime(), d1 = new Date(dates[dates.length - 1]).getTime();
+    var years = Math.max((d1 - d0) / 86400000 / 365.25, 0.08);
+    var cumEq = span(eq);
+    var annEq = cumEq == null ? null : Math.pow(1 + cumEq, 1 / years) - 1;
+    var em = monthRets(dates, eq);
+    var eMap = {};
+    em.forEach(function (x) { eMap[x.ym] = x.ret; });
+    return selIdx().map(function (n) {
+      var arr = inds[n];
+      if (!arr || !arr.length) return null;
+      var cumI = span(arr);
+      if (cumI == null) return null;
+      var annI = Math.pow(1 + cumI, 1 / years) - 1;
+      var im = monthRets(dates, arr);
+      var ex = [];
+      im.forEach(function (x) {
+        if (eMap[x.ym] != null && x.ret != null) ex.push(eMap[x.ym] - x.ret);
+      });
+      var mean = 0, sd = 0, win = 0;
+      if (ex.length) {
+        mean = ex.reduce(function (a, b) { return a + b; }, 0) / ex.length;
+        sd = Math.sqrt(ex.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / ex.length);
+        win = ex.filter(function (v) { return v > 0; }).length / ex.length;
+      }
+      return {
+        name: n, annI: annI, annEq: annEq,
+        annEx: annEq == null ? null : annEq - annI,
+        cumI: cumI, cumEx: cumEq == null ? null : cumEq - cumI,
+        win: win, ir: sd > 0 ? mean / sd * Math.sqrt(12) : null,
+        months: ex.length,
+      };
+    }).filter(Boolean);
+  }
+
   function renderBacktest() {
     var bt = DATA.backtest || {};
     if (!bt.metrics) {
       $("bt-kpis").innerHTML = '<div class="empty">回测数据尚未生成</div>';
       return;
     }
+    var bmName = (bt.meta || {}).benchmark || "基准";
     $("bt-note").textContent = (bt.meta.range || "") + " · " + bt.meta.strategy + " · n=" + bt.meta.n +
-      " · " + (bt.meta.freq === "monthly" ? "月度" : bt.meta.freq) + "调仓 · 基准 " + bt.meta.benchmark;
+      " · " + (bt.meta.freq === "monthly" ? "月度" : bt.meta.freq) + "调仓 · 默认基准 " + bmName;
     $("bt-kpis").innerHTML = bt.metrics.map(function (m) {
+      var label = m[0];
+      if (["基准年化", "超额年化", "信息比率", "月度胜率"].indexOf(label) >= 0) label += "（" + bmName + "）";
       var v = String(m[1] == null ? "—" : m[1]);
       var cls = /^-/.test(v) ? "down" : /^\+?[0-9.]+%/.test(v) && !/^0/.test(v) ? "up" : "flat";
       if (m[0] === "最大回撤") cls = "down";
-      return '<div class="kpi"><div class="kpi-l">' + m[0] + '</div><div class="kpi-v num ' +
+      return '<div class="kpi"><div class="kpi-l">' + esc(label) + '</div><div class="kpi-v num ' +
         cls + '">' + esc(v) + "</div></div>";
     }).join("");
+
+    // 多指数对比：同一区间、同一基期，浏览器内算超额/胜率/信息比率
+    var rows = btIdxRows();
+    if (rows.length) {
+      var h = "<thead><tr><th class='l'>指数</th><th>指数年化</th><th>策略年化</th><th>超额年化</th>" +
+        "<th>期间累计</th><th>累计超额</th><th>超额胜率</th><th>信息比率</th><th>月数</th></tr></thead><tbody>";
+      rows.forEach(function (r) {
+        h += "<tr><td class='l'>" + esc(r.name) + "</td>" +
+          "<td class='num'>" + norm(r.annI) + "</td>" +
+          "<td class='num " + tone(r.annEq) + "'>" + norm(r.annEq) + "</td>" +
+          "<td class='num " + tone(r.annEx) + "'>" + norm(r.annEx) + "</td>" +
+          "<td class='num " + tone(r.cumI) + "'>" + norm(r.cumI) + "</td>" +
+          "<td class='num " + tone(r.cumEx) + "'>" + norm(r.cumEx) + "</td>" +
+          "<td class='num'>" + (r.months ? Math.round(r.win * 100) + "%" : "—") + "</td>" +
+          "<td class='num'>" + plain(r.ir, 2) + "</td>" +
+          "<td class='num dim'>" + r.months + "</td></tr>";
+      });
+      $("bt-idx").innerHTML = h + "</tbody>";
+    } else {
+      $("bt-idx").innerHTML = "<tbody><tr><td class='empty'>暂无指数对比数据</td></tr></tbody>";
+    }
 
     var c = bt.curve || {};
     var chart = chartOf("btchart");
     if (chart && c.dates) {
       var eq = c.equity.map(function (v) { return nz(v) ? null : +(v - 100).toFixed(2); });
-      var bm = (c.bench || []).map(function (v) { return nz(v) ? null : +(v - 100).toFixed(2); });
+      var series = [{
+        name: "策略", type: "line", data: eq, showSymbol: false, smooth: true,
+        lineStyle: { width: 1.6, color: "#e5352b" },
+      }];
+      var inds = c.inds || {};
+      selIdx().forEach(function (n) {
+        if (!inds[n]) return;
+        series.push({
+          name: n, type: "line", showSymbol: false, smooth: true,
+          data: inds[n].map(function (v) { return nz(v) ? null : +(v - 100).toFixed(2); }),
+          lineStyle: { width: 1.2, color: idxColor(n) },
+        });
+      });
+      series.push({
+        name: "回撤", type: "line", xAxisIndex: 1, yAxisIndex: 1,
+        data: (c.dd || []).map(function (v) { return nz(v) ? null : v; }),
+        showSymbol: false, lineStyle: { width: 0 },
+        areaStyle: { color: "rgba(18,160,92,.16)" },
+      });
       chart.setOption({
         animationDuration: 420,
         grid: [
@@ -866,22 +1047,7 @@
             splitLine: { show: false }, max: 0,
           },
         ],
-        series: [
-          {
-            name: "策略", type: "line", data: eq, showSymbol: false, smooth: true,
-            lineStyle: { width: 1.6, color: "#e5352b" },
-          },
-          {
-            name: "基准", type: "line", data: bm, showSymbol: false, smooth: true,
-            lineStyle: { width: 1.2, color: "#8b93a1" },
-          },
-          {
-            name: "回撤", type: "line", xAxisIndex: 1, yAxisIndex: 1,
-            data: (c.dd || []).map(function (v) { return nz(v) ? null : v; }),
-            showSymbol: false, lineStyle: { width: 0 },
-            areaStyle: { color: "rgba(18,160,92,.16)" },
-          },
-        ],
+        series: series,
       }, true);
     }
 
@@ -924,25 +1090,6 @@
       if (!el.dataset || !el.dataset.code) return;
       el.addEventListener("click", function () { openStock(el.dataset.code, el.dataset.name); });
     });
-  }
-
-  function findMarketRow(code) {
-    var idx = mkIndex();
-    return idx ? idx[code] : null;
-  }
-
-  async function ensureCharts() {
-    if (CHT) return CHT;
-    if (CHT_LOADING) return null;
-    CHT_LOADING = true;
-    try {
-      CHT = await decrypt(PWD, await fetchEnc(CHT_URL));
-    } catch (e) {
-      CHT = null;
-    } finally {
-      CHT_LOADING = false;
-    }
-    return CHT;
   }
 
   function paintStock(code, q, qdates) {
@@ -1041,28 +1188,12 @@
 
     var p = null;
     (DATA.positions || []).forEach(function (x) { if (x.code === code) p = x; });
-    var row = findMarketRow(code);
-    paintInfo(code, row, p);
+    paintInfo(code, null, p);
     paintTrades(code);
 
     var qd = DATA.quotes || {};
     var q = qd.quotes ? qd.quotes[code] : null;
-    if (q) {
-      paintStock(code, q, qd.dates);
-    } else {
-      paintStock(code, null, null);
-      var cht = await ensureCharts();
-      if (stillOpen(code) && cht) {
-        paintStock(code, { c: (cht.q || {})[code], p: null }, cht.dates);
-      }
-    }
-
-    if (!row) {
-      var mm = await loadMarket();
-      if (stillOpen(code) && mm) {
-        paintInfo(code, (mm._idx || {})[code], p);
-      }
-    }
+    paintStock(code, q || null, q ? qd.dates : null);
   }
 
   function closeStock() {
