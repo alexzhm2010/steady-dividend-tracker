@@ -113,6 +113,7 @@ body {
 }
 .idx-btn b { font-weight: 600; color: #fff; margin-left: 3px; }
 .idx-btn:hover { background: rgba(255,255,255,.14); }
+.idx-pop-hd { padding: 4px 8px 6px; font-size: 10.5px; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .idx-pop {
   position: absolute; right: 0; top: 32px; z-index: 60; min-width: 152px;
   background: #fff; border: 1px solid var(--line); border-radius: 8px;
