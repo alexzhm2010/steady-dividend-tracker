@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#12213a" />
+<meta name="robots" content="noindex, nofollow" />
+<title>稳态红利 · 实盘模拟跟踪</title>
+<link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+
+<!-- 口令门 -->
+<div id="gate" class="gate">
+  <div class="gate-card">
+    <div class="gate-logo">量</div>
+    <h1>稳态红利 · 实盘模拟</h1>
+    <p class="gate-sub">数据已加密，请输入访问口令</p>
+    <form id="gate-form" autocomplete="on">
+      <input id="gate-pwd" type="password" placeholder="访问口令" autocomplete="current-password" />
+      <button id="gate-btn" type="submit">进入</button>
+    </form>
+    <div id="gate-msg" class="gate-msg"></div>
+    <label class="gate-remember">
+      <input type="checkbox" id="gate-remember" checked /> 本设备记住（关闭标签页后失效）
+    </label>
+  </div>
+  <div class="gate-foot">仅供研究记录，不构成投资建议</div>
+</div>
+
+<!-- 主视图 -->
+<div id="app" hidden>
+  <header class="top">
+    <div class="top-in">
+      <div class="brand">
+        <span class="brand-logo">量</span>
+        <span class="brand-txt" id="brand-title">稳态红利 · 实盘模拟跟踪</span>
+      </div>
+      <div class="top-meta" id="top-meta"></div>
+      <button id="lock" class="lock" title="清除本设备口令">锁定</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="kpis" id="kpis"></div>
+
+    <section class="card">
+      <div class="card-hd">净值走势<span class="hd-note">建仓日归一，纵轴为累计收益率</span></div>
+      <div id="curve" class="chart"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-hd">月度收益对比
+        <span class="tabs" id="year-tabs"></span>
+      </div>
+      <div id="mchart" class="chart"></div>
+      <div class="tbl-wrap"><table class="tbl" id="mtable"></table></div>
+    </section>
+
+    <section class="card" id="mreport-card" hidden>
+      <div class="card-hd" id="mreport-hd"></div>
+      <div id="mreport"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-hd">当前持仓<span class="hd-note" id="pos-note"></span></div>
+      <div class="tbl-wrap"><table class="tbl" id="ptable"></table></div>
+    </section>
+
+    <section class="card">
+      <div class="card-hd">成交记录<span class="hd-note" id="trade-note"></span></div>
+      <div class="tbl-wrap"><table class="tbl" id="ttable"></table></div>
+    </section>
+
+    <section class="card" id="divcard" hidden>
+      <div class="card-hd">分红入账<span class="hd-note" id="div-note"></span></div>
+      <div class="tbl-wrap"><table class="tbl" id="dtable"></table></div>
+    </section>
+
+    <footer class="foot" id="foot"></footer>
+  </main>
+</div>
+
+<script src="./assets/echarts.min.js"></script>
+<script src="./assets/app.js"></script>
+</body>
+</html>
