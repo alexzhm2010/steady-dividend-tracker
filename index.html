@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta name="theme-color" content="#12213a" />
 <meta name="robots" content="noindex, nofollow" />
-<title>稳态红利 · 实盘模拟跟踪</title>
+<title>稳态红利 · 实盘跟踪看板</title>
 <link rel="stylesheet" href="./assets/style.css" />
 </head>
 <body>
@@ -34,51 +34,140 @@
     <div class="top-in">
       <div class="brand">
         <span class="brand-logo">量</span>
-        <span class="brand-txt" id="brand-title">稳态红利 · 实盘模拟跟踪</span>
+        <span class="brand-txt" id="brand-title">稳态红利 · 实盘跟踪</span>
       </div>
       <div class="top-meta" id="top-meta"></div>
       <button id="lock" class="lock" title="清除本设备口令">锁定</button>
     </div>
+    <nav class="nav" id="nav"></nav>
   </header>
 
   <main class="wrap">
-    <div class="kpis" id="kpis"></div>
-
-    <section class="card">
-      <div class="card-hd">净值走势<span class="hd-note">建仓日归一，纵轴为累计收益率</span></div>
-      <div id="curve" class="chart"></div>
+    <!-- ========== 总览 ========== -->
+    <section class="view" data-view="overview">
+      <div class="kpis" id="kpis"></div>
+      <section class="card">
+        <div class="card-hd">净值走势<span class="hd-note">建仓日归一，纵轴为累计收益率</span></div>
+        <div id="curve" class="chart"></div>
+      </section>
+      <section class="card">
+        <div class="card-hd">本月对比<span class="hd-note" id="cmp-note"></span></div>
+        <div class="cmp" id="cmp"></div>
+      </section>
+      <section class="card">
+        <div class="card-hd">最新选股<span class="hd-note" id="ov-rec-note"></span></div>
+        <div id="ov-rec" class="rec-row"></div>
+      </section>
+      <section class="card">
+        <div class="card-hd">最近成交<span class="hd-note right" id="ov-trade-note"></span></div>
+        <div class="tbl-wrap"><table class="tbl" id="ov-trades"></table></div>
+      </section>
     </section>
 
-    <section class="card">
-      <div class="card-hd">月度收益对比
-        <span class="tabs" id="year-tabs"></span>
-      </div>
-      <div id="mchart" class="chart"></div>
-      <div class="tbl-wrap"><table class="tbl" id="mtable"></table></div>
+    <!-- ========== 持仓 ========== -->
+    <section class="view" data-view="positions" hidden>
+      <div class="pos-grid" id="pos-grid"></div>
+      <section class="card">
+        <div class="card-hd">持仓明细<span class="hd-note" id="pos-note"></span></div>
+        <div class="tbl-wrap"><table class="tbl clickable" id="ptable"></table></div>
+      </section>
     </section>
 
-    <section class="card" id="mreport-card" hidden>
-      <div class="card-hd" id="mreport-hd"></div>
-      <div id="mreport"></div>
+    <!-- ========== 选股 ========== -->
+    <section class="view" data-view="signals" hidden>
+      <section class="card">
+        <div class="card-hd">策略选股
+          <span class="hd-note">点股票看走势</span>
+          <span class="tabs" id="sig-tabs"></span>
+        </div>
+        <div id="sig-body"></div>
+      </section>
+      <section class="card">
+        <div class="card-hd">历史信号与后续表现<span class="hd-note">信号日至今等权涨跌</span></div>
+        <div class="tbl-wrap"><table class="tbl clickable" id="sig-hist"></table></div>
+      </section>
     </section>
 
-    <section class="card">
-      <div class="card-hd">当前持仓<span class="hd-note" id="pos-note"></span></div>
-      <div class="tbl-wrap"><table class="tbl" id="ptable"></table></div>
+    <!-- ========== 行情 ========== -->
+    <section class="view" data-view="market" hidden>
+      <section class="card">
+        <div class="card-hd">全市场行情<span class="hd-note" id="mk-note"></span></div>
+        <div class="mk-bar">
+          <input id="mk-q" type="search" placeholder="代码 / 名称" />
+          <select id="mk-sort">
+            <option value="mcap">市值降序</option>
+            <option value="pctd">涨幅降序</option>
+            <option value="pctu">跌幅降序</option>
+            <option value="dy">股息率降序</option>
+            <option value="pe">PE 升序</option>
+            <option value="pb">PB 升序</option>
+            <option value="roe">ROE 降序</option>
+          </select>
+        </div>
+        <div class="tbl-wrap"><table class="tbl clickable" id="mktable"></table></div>
+        <div class="mk-more"><button id="mk-more">加载更多</button></div>
+      </section>
     </section>
 
-    <section class="card">
-      <div class="card-hd">成交记录<span class="hd-note" id="trade-note"></span></div>
-      <div class="tbl-wrap"><table class="tbl" id="ttable"></table></div>
+    <!-- ========== 月度 ========== -->
+    <section class="view" data-view="monthly" hidden>
+      <section class="card">
+        <div class="card-hd">月度收益对比<span class="tabs" id="year-tabs"></span></div>
+        <div id="mchart" class="chart"></div>
+        <div class="tbl-wrap"><table class="tbl clickable" id="mtable"></table></div>
+      </section>
+      <section class="card" id="mreport-card" hidden>
+        <div class="card-hd" id="mreport-hd"></div>
+        <div id="mreport"></div>
+      </section>
     </section>
 
-    <section class="card" id="divcard" hidden>
-      <div class="card-hd">分红入账<span class="hd-note" id="div-note"></span></div>
-      <div class="tbl-wrap"><table class="tbl" id="dtable"></table></div>
+    <!-- ========== 成交 ========== -->
+    <section class="view" data-view="trades" hidden>
+      <section class="card">
+        <div class="card-hd">成交记录<span class="tabs" id="tr-tabs"></span></div>
+        <div class="tbl-wrap"><table class="tbl" id="ttable"></table></div>
+      </section>
+      <section class="card" id="divcard" hidden>
+        <div class="card-hd">分红入账<span class="hd-note" id="div-note"></span></div>
+        <div class="tbl-wrap"><table class="tbl" id="dtable"></table></div>
+      </section>
+    </section>
+
+    <!-- ========== 回测 ========== -->
+    <section class="view" data-view="backtest" hidden>
+      <div class="kpis" id="bt-kpis"></div>
+      <section class="card">
+        <div class="card-hd">回测净值与回撤<span class="hd-note" id="bt-note"></span></div>
+        <div id="btchart" class="chart tall"></div>
+      </section>
+      <section class="card">
+        <div class="card-hd">年度收益<span class="hd-note">策略净值逐年涨跌</span></div>
+        <div id="btyear" class="chart"></div>
+      </section>
     </section>
 
     <footer class="foot" id="foot"></footer>
   </main>
+
+  <!-- 个股弹层 -->
+  <div class="modal" id="modal" hidden>
+    <div class="modal-mask" id="modal-mask"></div>
+    <div class="modal-card">
+      <div class="modal-hd">
+        <div>
+          <b id="md-name">—</b>
+          <span class="dim" id="md-code"></span>
+        </div>
+        <button class="modal-x" id="modal-x">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div id="md-chart" class="chart" hidden></div>
+        <div id="md-info"></div>
+        <div id="md-trades"></div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script src="./assets/echarts.min.js"></script>
