@@ -95,10 +95,33 @@
   }
 
   /* ---------------- 口令门 ---------------- */
+  // 中文输入法常把数字打成全角（６６３７９８），或复制时带空格/换行；
+  // 这些都会被当成不同口令，统一在这里归一化，避免「明明输对了却进不去」。
+  function normPwd(v) {
+    var s = String(v || "");
+    s = s.replace(/[\uFF01-\uFF5E]/g, function (c) {
+      return String.fromCharCode(c.charCodeAt(0) - 0xfee0);
+    });
+    s = s.replace(/[\u3000\u00A0]/g, " ");
+    return s.replace(/^[\s]+|[\s]+$/g, "");
+  }
+
+  function builtText() {
+    var b = PAYLOAD && PAYLOAD.built;
+    if (!b) return "数据包：旧版本（无版本标记）";
+    var d = new Date(b);
+    var t = isNaN(d.getTime()) ? b : (d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) +
+      " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()));
+    return "数据包：" + t;
+  }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
   function showGate(msg) {
     $("app").hidden = true;
     $("gate").hidden = false;
     $("gate-msg").textContent = msg || "";
+    if ($("gate-built")) $("gate-built").textContent = PAYLOAD ? builtText() : "";
     $("gate-btn").disabled = false;
     $("gate-btn").textContent = "进入";
     var p = $("gate-pwd");
@@ -111,7 +134,7 @@
     try {
       d = await decrypt(pwd, PAYLOAD);
     } catch (e) {
-      throw new Error("口令不正确");
+      throw new Error("口令不正确（" + builtText() + "）。请确认用半角数字、前后不带空格");
     }
     DATA = d;
     PWD = pwd;
@@ -125,7 +148,7 @@
 
   $("gate-form").addEventListener("submit", async function (ev) {
     ev.preventDefault();
-    var pwd = $("gate-pwd").value;
+    var pwd = normPwd($("gate-pwd").value);
     if (!pwd) { $("gate-msg").textContent = "请输入口令"; return; }
     $("gate-btn").disabled = true;
     $("gate-btn").textContent = "校验中…";
@@ -1068,12 +1091,12 @@
       return;
     }
     var saved = "";
-    try { saved = sessionStorage.getItem(SESSION_KEY) || ""; } catch (_) {}
+    try { saved = normPwd(sessionStorage.getItem(SESSION_KEY) || ""); } catch (_) {}
     if (saved) {
-      try { await enter(saved, true); return; } catch (e) { /* 口令已变更 */ }
+      try { await enter(saved, true); return; }
+      catch (e) { try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {} }
     }
-    showGate("");
-  }
+    showGate("");  }
 
   init();
 })();
