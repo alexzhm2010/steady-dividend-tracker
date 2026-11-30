@@ -243,10 +243,11 @@
     $("top-meta").innerHTML =
       esc(m.latest_date || "") + "<br>更新 " + esc(m.generated_at || "") + " · " + esc(m.version || "");
     renderIdxPick();
-    $("idx-btn").addEventListener("click", function (ev) {
+    // 用 onclick 赋值而非 addEventListener：锁定后再进入会重复 boot，避免监听器叠加导致点一下开关两次
+    $("idx-btn").onclick = function (ev) {
       ev.stopPropagation();
       $("idx-pop").hidden = !$("idx-pop").hidden;
-    });
+    };
     document.addEventListener("click", function (ev) {
       var pop = $("idx-pop");
       if (!pop || pop.hidden) return;
