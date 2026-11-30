@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#12213a" />
 <meta name="robots" content="noindex, nofollow" />
 <title>稳态红利 · 实盘跟踪看板</title>
-<link rel="stylesheet" href="./assets/style.css?v=3.11.2" />
+<link rel="stylesheet" href="./assets/style.css?v=3.12.0" />
 </head>
 <body>
 
@@ -38,6 +38,10 @@
         <span class="brand-txt" id="brand-title">稳态红利 · 实盘跟踪</span>
       </div>
       <div class="top-meta" id="top-meta"></div>
+      <div class="idx-pick">
+        <button id="idx-btn" class="idx-btn" title="选择对比指数（可多选）">指数 <b id="idx-cur">中证500</b></button>
+        <div class="idx-pop" id="idx-pop" hidden></div>
+      </div>
       <button id="lock" class="lock" title="清除本设备口令">锁定</button>
     </div>
     <nav class="nav" id="nav"></nav>
@@ -89,33 +93,16 @@
       </section>
     </section>
 
-    <!-- ========== 行情 ========== -->
-    <section class="view" data-view="market" hidden>
-      <section class="card">
-        <div class="card-hd">全市场行情<span class="hd-note" id="mk-note"></span></div>
-        <div class="mk-bar">
-          <input id="mk-q" type="search" placeholder="代码 / 名称" />
-          <select id="mk-sort">
-            <option value="mcap">市值降序</option>
-            <option value="pctd">涨幅降序</option>
-            <option value="pctu">跌幅降序</option>
-            <option value="dy">股息率降序</option>
-            <option value="pe">PE 升序</option>
-            <option value="pb">PB 升序</option>
-            <option value="roe">ROE 降序</option>
-          </select>
-        </div>
-        <div class="tbl-wrap"><table class="tbl clickable" id="mktable"></table></div>
-        <div class="mk-more"><button id="mk-more">加载更多</button></div>
-      </section>
-    </section>
-
     <!-- ========== 月度 ========== -->
     <section class="view" data-view="monthly" hidden>
       <section class="card">
         <div class="card-hd">月度收益对比<span class="tabs" id="year-tabs"></span></div>
         <div id="mchart" class="chart"></div>
         <div class="tbl-wrap"><table class="tbl clickable" id="mtable"></table></div>
+      </section>
+      <section class="card">
+        <div class="card-hd">月度超额<span class="hd-note">策略月收益 − 各指数月收益</span></div>
+        <div id="mexc" class="chart"></div>
       </section>
       <section class="card" id="mreport-card" hidden>
         <div class="card-hd" id="mreport-hd"></div>
@@ -141,6 +128,10 @@
       <section class="card">
         <div class="card-hd">回测净值与回撤<span class="hd-note" id="bt-note"></span></div>
         <div id="btchart" class="chart tall"></div>
+      </section>
+      <section class="card">
+        <div class="card-hd">多指数对比<span class="hd-note">同一区间、同一基期，按所选指数分别计算</span></div>
+        <div class="tbl-wrap"><table class="tbl" id="bt-idx"></table></div>
       </section>
       <section class="card">
         <div class="card-hd">年度收益<span class="hd-note">策略净值逐年涨跌</span></div>
@@ -172,6 +163,6 @@
 </div>
 
 <script src="./assets/echarts.min.js"></script>
-<script src="./assets/app.js?v=3.11.2"></script>
+<script src="./assets/app.js?v=3.12.0"></script>
 </body>
 </html>
