@@ -25,6 +25,8 @@ const tag = cipher.getAuthTag();
 
 writeFileSync(outPath, JSON.stringify({
   v: 1,
+  src: inPath.split(/[\\/]/).pop(),
+  built: new Date().toISOString(),
   kdf: { name: "PBKDF2-SHA256", iter: ITER, salt: salt.toString("base64") },
   iv: iv.toString("base64"),
   tag: tag.toString("base64"),
